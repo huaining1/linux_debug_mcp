@@ -36,7 +36,10 @@ def test_agent_setup_generates_all_targets(tmp_path: Path, monkeypatch) -> None:
     assert res["ok"]
 
     # 1. VS Code（.github/skills + .vscode/mcp.json）
-    assert (fake_proj / ".github" / "skills" / "soc-tftp-deploy" / "SKILL.md").is_file()
+    vsc_skill = fake_proj / ".github" / "skills" / "soc-tftp-deploy" / "SKILL.md"
+    assert vsc_skill.is_file()
+    assert "soc_tools.cli.main" in vsc_skill.read_text(encoding="utf-8")
+    assert str(cfg_path.resolve()) in vsc_skill.read_text(encoding="utf-8")
     assert (fake_proj / ".github" / "skills" / "soc-gdb-debug" / "SKILL.md").is_file()
     vsc_mcp = json.loads((fake_proj / ".vscode" / "mcp.json").read_text(encoding="utf-8"))
     assert vsc_mcp["servers"]["soc-gdb-mcp"]["type"] == "stdio"
