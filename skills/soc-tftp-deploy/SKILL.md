@@ -1,7 +1,7 @@
 ---
 name: soc-tftp-deploy
 description: Automatically discover LAN Telnet SoC devices, push, pull, safely update, roll back, or run shell commands on embedded Linux SoC devices (e.g. Allwinner T113/V3s, NationalChip GX3201H) over Telnet and an ephemeral built-in TFTP server using the soc-tftp CLI. Supports direct IP addresses without manually editing devices.yaml. Use whenever the user asks to scan LAN for Telnet boards, transfer files to/from a board, update an executable/.so/config file on a Linux SoC, update a board's IP, or fetch logs/coredumps.
-version: 0.2.0
+version: 1.0.0.1
 ---
 
 # Linux SoC Automatic TFTP Deployment, LAN Scan & Telnet Operations

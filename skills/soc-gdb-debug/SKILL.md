@@ -1,7 +1,7 @@
 ---
 name: soc-gdb-debug
 description: Perform closed-loop C/C++ user-space debugging on embedded Linux SoC devices (Allwinner T113/V3s, NationalChip GX3201H, etc.) combining the soc-gdb-mcp server with soc-tftp deployment. Supports scanning LAN for Telnet boards, passing direct IP addresses without editing devices.yaml, and saving device configs automatically. Use when the user asks to debug a crash/SIGSEGV/hang, set breakpoints, inspect stack traces/variables/memory on a board, analyze a coredump, or run a fix-rebuild-deploy-debug loop.
-version: 0.2.0
+version: 1.0.0.1
 ---
 
 # Linux SoC GDB Closed-Loop Debugging
