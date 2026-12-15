@@ -9,16 +9,75 @@
 
 ---
 
+## 给 AI Agent 的一键自动安装指引（推荐）
+
+如果你是 **DeepSeek Harness (`dsh`)、VS Code AI、Hermes** 等 AI Agent，被用户要求安装本仓库，请**严格按以下持久化步骤执行**（切勿 clone 到 `/tmp` 临时目录，且在 Windows 上避免运行可能被策略拦截的 `Activate.ps1`）：
+
+### Windows (PowerShell)
+
+```powershell
+# 1. 克隆到持久化用户目录（若已存在则 git pull 更新）
+$repoDir = Join-Path $env:USERPROFILE ".soc-tools\linux_debug_mcp"
+New-Item -ItemType Directory -Force -Path (Split-Path $repoDir) | Out-Null
+if (Test-Path $repoDir) { git -C $repoDir pull } else { git clone https://github.com/huaining1/linux_debug_mcp.git $repoDir }
+
+# 2. 创建独立虚拟环境并安装（直接调用 python.exe，绕开 PowerShell Activate.ps1 执行策略限制）
+python -m venv "$repoDir\.venv"
+& "$repoDir\.venv\Scripts\python.exe" -m pip install -e "$repoDir"
+# 若默认 PyPI 较慢，可追加：-i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# 3. 初始化用户级配置文件（若尚不存在）
+$cfgFile = Join-Path $env:USERPROFILE ".soc-tools\devices.yaml"
+if (-not (Test-Path $cfgFile)) { Copy-Item "$repoDir\configs\devices.example.yaml" $cfgFile }
+
+# 4. 写入当前 Agent 对应的全局 Skill 与 MCP 配置（按需选择 dsh,vscode,hermes,generic）
+& "$repoDir\.venv\Scripts\soc-agent-setup.exe" --targets dsh,vscode,hermes,generic --scope user --config $cfgFile
+
+# 5. 验证安装并扫描本机局域网内可 Telnet 的板卡
+& "$repoDir\.venv\Scripts\soc-tftp.exe" --config $cfgFile --json scan
+```
+
+### Linux / WSL2 / macOS (Bash)
+
+```bash
+# 1. 克隆到持久化用户目录
+REPO_DIR="$HOME/.soc-tools/linux_debug_mcp"
+mkdir -p "$HOME/.soc-tools"
+if [ -d "$REPO_DIR" ]; then git -C "$REPO_DIR" pull; else git clone https://github.com/huaining1/linux_debug_mcp.git "$REPO_DIR"; fi
+
+# 2. 创建独立虚拟环境并安装
+python3 -m venv "$REPO_DIR/.venv"
+"$REPO_DIR/.venv/bin/python" -m pip install -e "$REPO_DIR"
+
+# 3. 初始化用户级配置文件（若尚不存在）
+CFG_FILE="$HOME/.soc-tools/devices.yaml"
+[ -f "$CFG_FILE" ] || cp "$REPO_DIR/configs/devices.example.yaml" "$CFG_FILE"
+
+# 4. 同步全局 Skill 与 MCP 配置
+"$REPO_DIR/.venv/bin/soc-agent-setup" --targets dsh,vscode,hermes,generic --scope user --config "$CFG_FILE"
+
+# 5. 验证安装并扫描本机局域网内可 Telnet 的板卡
+"$REPO_DIR/.venv/bin/soc-tftp" --config "$CFG_FILE" --json scan
+```
+
+> **安装完成后提示用户**：
+> 1. 后续向板卡推文件或体检时，用户只需在对话里告知设备 IP/密码，Agent 可直接传参执行或调 `soc-tftp device set` 自动保存到 `devices.yaml`，无需手工编辑 YAML；
+> 2. Windows 首次执行内置临时 TFTP 传输时，如弹出防火墙提示，请允许 Python 在专用网络通信。
+
+---
+
 ## 核心特性
 
 1. **自动 TFTP 下载/上传/原子更新 CLI（`soc-tftp`）+ 开放标准 Skill**
+   - **局域网高速发现（`scan`）**：自动识别本机主网卡私网网段，约 1~2 秒扫描开放 Telnet 的全部在线板卡，通过系统 ARP 表零耗时读取板卡唯一 **MAC 地址**，支持按 MAC 识别同款多板 DHCP 换 IP 并可选 `--sync-ips` 自动回写。
+   - **免手改配置**：支持直接传 IPv4 地址（支持无 `devices.yaml` 零配置运行）、已有别名通过 `--ip` 临时覆写，以及 `device set/remove`、`--save-as` 自动维护配置。
    - **纯 Python 内置临时 TFTP Server**：自动识别连接目标板的本机网卡 IP、自动分配空闲高端口（不与 `TFTPSvr.exe` / `tftpd64.exe` 抢 69 端口）、支持 `blksize` 提速与 >32MB 文件块号回绕；单次任务只暴露单个文件，传完自动关闭。同时支持 `--external-tftp-dir` 外部 TFTP 目录兜底模式。
    - **跨平台纯 Socket Telnet 客户端**：兼容 Python 3.10~3.13+（不依赖废弃 `telnetlib`），支持每台设备独立账号密码、ANSI 转义过滤、唯一结束符精确抓取真实退出码。
    - **安全原子更新（`update` / `rollback`）**：支持可执行程序、`.so` 动态库、配置文件；先传 `/tmp` 暂存 → `md5sum` 校验 → 备份 `.bak` → 目标挂载点原子 `mv -f`（规避 `Text file busy` 与 `.so` 覆写 `SIGBUS`）→ 自动 CRLF 转 LF → `sync` → 可选启停命令。
    - **远程编译机直传**：源文件路径支持 `ssh://user@build-server/abs/path/to/app`，自动通过 `scp` 拉取后经本机临时 TFTP 推给板子。
 
 2. **GDB 闭环调试 MCP Server（`soc-gdb-mcp`）**
-   - 标准 **MCP 协议**（默认 `stdio`，可选 `streamable-http`），精简 9 个高内聚工具，适配 DeepSeek / Claude / GPT 等各类底座模型。
+   - 标准 **MCP 协议**（默认 `stdio`，可选 `streamable-http`），精简 11 个高内聚工具（含设备扫描、免手改配置与完整 GDB 闭环调试），适配 DeepSeek / Claude / GPT 等各类底座模型。
    - 基于 **GDB/MI2**（兼容老版本国芯 C-SKY GDB 与新版 Buildroot ARM GDB）。
    - 支持 **`local` / `wsl` / `ssh`（含自动 `-R` 反向隧道）** 三种交叉 GDB 运行后端，完美衔接“Windows 连板子 + WSL2/远程 Linux 编译机”的团队开发环境。
    - 板端缺失 `gdbserver` 时，自动从配置的 `gdbserver_local_path` 通过 TFTP 推送到 `/tmp/gdbserver` 并赋权启动；支持 `launch` / `attach` / `coredump` 三种调试模式。
@@ -28,13 +87,12 @@
 
 ## 快速开始
 
-### 1. 安装
+### 1. 手动开发安装
 
 ```powershell
-# 在项目目录下使用虚拟环境安装（推荐）
+# 在项目目录下使用虚拟环境安装（无需触发 PowerShell Activate.ps1 策略）
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
 安装后获得三个全局命令：`soc-tftp`、`soc-gdb-mcp`、`soc-agent-setup`。
