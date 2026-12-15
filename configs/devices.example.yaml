@@ -1,0 +1,109 @@
+# SoC 设备与芯片配置模板
+# 复制本文件为项目根目录的 devices.yaml（或 ~/.soc-tools/devices.yaml），填入真实 IP 和密码。
+# 密码支持环境变量占位符，例如：password: "${SOC_T113_PASS}"
+
+default_device: t113-dev
+
+profiles:
+  allwinner-t113:
+    arch: armv7-a
+    description: "全志 T113 (ARM Cortex-A7, Buildroot Linux)"
+    tftp:
+      mode: ephemeral          # ephemeral: CLI 自动起临时 TFTP 服务；external: 复用现有 TFTP 目录
+      port: 0                  # 0 表示自动分配空闲高端口（不与 TFTPSvr/tftpd64 的 69 端口冲突）
+      block_size: 4096         # BusyBox 1.35 支持 -b 4096 提速
+      supports_custom_port: true
+      supports_block_size: true
+    deploy:
+      staging_dir: /tmp
+      verify_checksum: true
+      sync_after_update: true
+    gdb:
+      # backend 可选: local | wsl | ssh
+      backend: wsl
+      wsl_distro: Ubuntu
+      gdb_path: arm-buildroot-linux-gnueabihf-gdb
+      mi_version: mi2
+      sysroot: /home/dev/t113-sdk/out/t113/staging
+      solib_search_paths:
+        - /home/dev/t113-sdk/out/t113/staging/usr/lib
+        - /home/dev/t113-sdk/out/t113/staging/lib
+      # 如果板子没有预装 gdbserver，配置工具链里对应架构的 gdbserver 路径，MCP 会自动通过 TFTP 推送到 /tmp/gdbserver
+      gdbserver_local_path: ""
+      gdbserver_remote_path: /tmp/gdbserver
+      gdbserver_port: 2345
+
+  allwinner-v3s:
+    arch: armv7-a
+    description: "全志 V3s (ARM Cortex-A7, Buildroot Linux)"
+    tftp:
+      mode: ephemeral
+      port: 0
+      block_size: 4096
+      supports_custom_port: true
+      supports_block_size: true
+    gdb:
+      backend: ssh
+      ssh_host: dev@192.168.10.50
+      ssh_port: 22
+      # 若远程编译服务器与板子不在同一网段，设为 true 自动经由本机建 SSH 反向隧道连接板端 gdbserver
+      ssh_reverse_tunnel: true
+      gdb_path: /opt/v3s-toolchain/bin/arm-linux-gnueabihf-gdb
+      mi_version: mi2
+      sysroot: /opt/v3s-toolchain/arm-linux-gnueabihf/libc
+      gdbserver_local_path: ""
+      gdbserver_remote_path: /tmp/gdbserver
+      gdbserver_port: 2345
+
+  nationalchip-gx3201h:
+    arch: csky-ck610
+    description: "国芯 GX3201H (C-SKY V1 CK610, Linux)"
+    tftp:
+      mode: ephemeral
+      port: 0                  # 若老版本 BusyBox tftp 不支持自定义端口，改为 69 且 supports_custom_port: false
+      block_size: 1468
+      supports_custom_port: true
+      supports_block_size: true
+    gdb:
+      backend: ssh
+      ssh_host: dev@192.168.10.50
+      ssh_reverse_tunnel: true
+      gdb_path: /opt/csky-toolchain/bin/csky-linux-gdb
+      mi_version: mi2          # 老版本 C-SKY GDB 务必保持 mi2
+      sysroot: /opt/csky-toolchain/csky-linux/libc
+      gdbserver_local_path: ""
+      gdbserver_remote_path: /tmp/gdbserver
+      gdbserver_port: 2345
+
+devices:
+  t113-dev:
+    profile: allwinner-t113
+    ip: 192.168.1.100
+    description: "桌面全志 T113 开发板"
+    tags: [allwinner, t113, lab]
+    telnet:
+      port: 23
+      username: root
+      password: "your-t113-password"
+      # 默认同时匹配 root@buildroot:/#、/ #、~ $ 等常见提示符
+      shell_prompt: '[#\$]\s*$'
+
+  v3s-dev:
+    profile: allwinner-v3s
+    ip: 192.168.1.101
+    description: "全志 V3s 测试板"
+    tags: [allwinner, v3s]
+    telnet:
+      port: 23
+      username: root
+      password: "${SOC_V3S_PASSWORD}"
+
+  gx3201h-dev:
+    profile: nationalchip-gx3201h
+    ip: 192.168.1.102
+    description: "国芯 GX3201H 测试板"
+    tags: [gx3201h, csky]
+    telnet:
+      port: 23
+      username: root
+      password: "your-gx3201h-password"

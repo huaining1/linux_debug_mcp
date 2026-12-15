@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+
+# Local sensitive device configs (contains device IPs and passwords)
+devices.yaml
+devices.local.yaml
+*.secret.yaml
+
+# Temp & logs
+*.log
+tmp/
+.tmp/

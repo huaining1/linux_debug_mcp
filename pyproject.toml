@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soc-dev-tools"
+version = "0.1.0"
+description = "Agent-agnostic Linux SoC automatic TFTP/Telnet deploy CLI + GDB closed-loop debugging MCP server"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "mcp>=1.9.0",
+    "pydantic>=2.0.0",
+    "PyYAML>=6.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+soc-tftp = "soc_tools.cli.main:main"
+soc-gdb-mcp = "soc_tools.mcp.gdb_server:main"
+soc-agent-setup = "soc_tools.setup.installer:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
