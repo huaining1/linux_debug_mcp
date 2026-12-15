@@ -49,13 +49,26 @@ Copy-Item configs\devices.example.yaml devices.yaml
 
 > `devices.yaml` 已加入 `.gitignore`，不会误提交密码；也支持 `${ENV_VAR}` 环境变量占位符。
 
-### 3. 连通性自检与 TFTP 更新（CLI）
+### 3. 免手改配置、局域网扫描与 TFTP 更新（CLI）
 
 ```powershell
-# 查看设备清单
-soc-tftp --json devices
+# 扫描本机局域网网段内所有开放 Telnet 端口的设备 IP 与 MAC 地址（约 1~2 秒）
+soc-tftp scan
+soc-tftp --json scan --probe   # 可选：用已配置凭据池自动探测每台设备的 uname 和芯片架构
+soc-tftp scan --sync-ips       # 可选：自动记录板卡 MAC，并在多台同款板子 DHCP 换 IP 后自动回写 devices.yaml
 
-# 一键自检（自动识别网卡 IP、测试 UDP 绑定、Telnet 登录、探测板端工具与磁盘空间）
+# 免改配置方式 1：直接传设备 IP（支持无 devices.yaml 零配置运行，也可挂载芯片模板）
+soc-tftp --json doctor 192.168.1.105 --profile nationalchip-gx3201h -u root -p yourpass
+soc-tftp --json push 192.168.1.105 .\build\myapp /tmp/ -u root -p yourpass
+
+# 免改配置方式 2：板子 DHCP 换了 IP，直接用 --ip 临时覆盖（自动继承原有密码和 GDB 配置）
+soc-tftp --json update gx3201h-dev --ip 192.168.1.138 .\build\myapp /usr/bin/myapp
+
+# 免改配置方式 3：命令行一键新增/更新 devices.yaml（或加 --save-as 自动记住）
+soc-tftp --json device set gx3201h-dev --ip 192.168.1.138
+
+# 查看设备清单与体检
+soc-tftp --json devices
 soc-tftp --json doctor t113-dev
 
 # 安全更新板端程序（含 MD5 校验、.bak 备份、原子替换、启停服务）
@@ -66,8 +79,8 @@ soc-tftp --json update t113-dev .\build\myapp /usr/bin/myapp `
 # 直接从远程 Linux 编译服务器拉取并推送到板子
 soc-tftp --json update v3s-dev ssh://dev@192.168.10.50/home/dev/out/myapp /usr/bin/myapp
 
-# 从板子拉回日志或 CoreDump
-soc-tftp --json pull t113-dev /tmp/myapp.log .\myapp.log
+# 从板子拉回日志或 CoreDump（省略本地路径默认保存到当前目录）
+soc-tftp --json pull t113-dev /tmp/myapp.log
 
 # 出现问题一键回滚
 soc-tftp --json rollback t113-dev /usr/bin/myapp

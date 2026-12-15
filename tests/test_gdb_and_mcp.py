@@ -136,6 +136,8 @@ def test_mcp_server_registers_all_tools(tmp_path: Path) -> None:
     tool_names = {t.name for t in tools}
     expected = {
         "soc_list_devices",
+        "soc_scan_devices",
+        "soc_save_device",
         "gdb_session_start",
         "gdb_breakpoint",
         "gdb_exec",
@@ -177,9 +179,11 @@ def test_mcp_stdio_protocol_handshake_and_call(tmp_path: Path) -> None:
                 tools_resp = await session.list_tools()
                 names = {t.name for t in tools_resp.tools}
                 assert "soc_list_devices" in names
+                assert "soc_scan_devices" in names
+                assert "soc_save_device" in names
                 assert "gdb_session_start" in names
                 assert "gdb_exec" in names
-                assert len(names) == 9
+                assert len(names) == 11
 
                 call_resp = await session.call_tool("soc_list_devices", {})
                 assert call_resp.content

@@ -1,65 +1,68 @@
 ---
 name: soc-tftp-deploy
-description: Automatically push, pull, safely update, roll back, or run shell commands on embedded Linux SoC devices (e.g. Allwinner T113/V3s, NationalChip GX3201H) over Telnet and an ephemeral built-in TFTP server using the soc-tftp CLI. Use whenever the user asks to transfer files to/from a board, update an executable/.so/config file on a Linux SoC, check device connectivity, or fetch logs/coredumps from a device.
-version: 0.1.0
+description: Automatically discover LAN Telnet SoC devices, push, pull, safely update, roll back, or run shell commands on embedded Linux SoC devices (e.g. Allwinner T113/V3s, NationalChip GX3201H) over Telnet and an ephemeral built-in TFTP server using the soc-tftp CLI. Supports direct IP addresses without manually editing devices.yaml. Use whenever the user asks to scan LAN for Telnet boards, transfer files to/from a board, update an executable/.so/config file on a Linux SoC, update a board's IP, or fetch logs/coredumps.
+version: 0.2.0
 ---
 
-# Linux SoC Automatic TFTP Deployment & Telnet Operations
+# Linux SoC Automatic TFTP Deployment, LAN Scan & Telnet Operations
 
-Use the `soc-tftp` command-line tool to interact with embedded Linux SoC devices. It automatically logs into each device via Telnet using credentials from `devices.yaml`, starts a temporary single-file TFTP server on the right LAN interface, verifies MD5 checksums, and performs atomic updates.
+Use the `soc-tftp` command-line tool to discover and operate on embedded Linux SoC devices. Users NEVER need to manually edit `devices.yaml`: you can pass raw IPv4 addresses directly, override an existing device's IP with `--ip`, scan the local LAN for Telnet-enabled boards, or persist updates programmatically with `soc-tftp device set`.
 
-## Always Follow This Workflow
+## Workflow
 
-1. **Discover configured devices first** (never guess IPs or ask the user for credentials already in `devices.yaml`):
+1. **When the user does NOT know the board's current IP (or has multiple identical boards on DHCP)**:
+   ```bash
+   # Fast port-23 + ARP MAC + banner scan on the active local LAN subnet (~1-2s)
+   soc-tftp --json scan
+
+   # Optional deep probe: try configured credentials (or -u/-p) and collect uname/arch
+   soc-tftp --json scan --probe
+
+   # Auto-bind MACs and update changed DHCP IPs back into devices.yaml
+   soc-tftp --json scan --sync-ips
+   ```
+
+2. **When the user tells you an IP directly (NO manual config edit required!)**:
+   - **Direct IP (auto-reuses config if that IP already exists in `devices.yaml`, otherwise builds an ad-hoc target)**:
+     ```bash
+     soc-tftp --json doctor 192.168.1.105 --profile allwinner-t113 -u root -p <password>
+     soc-tftp --json update 192.168.1.105 ./myapp /usr/bin/myapp --profile allwinner-t113 -u root -p <password>
+     ```
+   - **Existing device alias whose DHCP IP changed (inherits its saved password, profile, and GDB settings)**:
+     ```bash
+     soc-tftp --json update gx3201h-dev --ip 192.168.1.138 ./myapp /usr/bin/myapp
+     ```
+   - **Save or update a device in `devices.yaml` programmatically (zero manual YAML editing)**:
+     ```bash
+     soc-tftp --json device set gx3201h-dev --ip 192.168.1.138
+     # Or add --save-as <alias> directly on any push/pull/update/doctor command
+     ```
+
+3. **Discover already-configured devices**:
    ```bash
    soc-tftp --json devices
    ```
-   If the user has not set up `devices.yaml` yet, instruct them to copy `configs/devices.example.yaml` to `devices.yaml` (or `~/.soc-tools/devices.yaml`) and fill in their board IPs and Telnet credentials.
 
-2. **Diagnose connectivity on first use or when a transfer fails**:
+4. **Prefer `update` over raw `push` when replacing executables, `.so` libraries, or config files**:
    ```bash
-   soc-tftp --json doctor <device>
-   ```
-   This verifies the detected local LAN IP, UDP port binding, Telnet login, BusyBox `tftp`/`md5sum` availability, and `/tmp` disk space.
-
-3. **Prefer `update` over raw `push` when replacing executables, `.so` libraries, or config files**:
-   ```bash
-   soc-tftp --json update <device> <local_or_ssh_file> <remote_path> \
+   soc-tftp --json update <device_or_ip> <local_or_ssh_file> <remote_path> \
      --type auto \
      --stop-cmd "killall myapp || true" \
      --start-cmd "nohup /usr/bin/myapp >/tmp/myapp.log 2>&1 </dev/null &"
    ```
-   - `update` stages to `/tmp`, verifies `md5sum`, creates `<remote_path>.bak`, copies onto the destination mountpoint, sets permissions (`0755` for binaries, `0644` for `.so`), atomically renames (`mv -f`, avoiding `Text file busy` and `.so` `SIGBUS`), converts CRLF→LF for text configs, and runs `sync`.
-   - If the compiled artifact sits on a remote Linux build server, pass `ssh://user@build-server/abs/path/to/file` directly as the source path.
+   - `update` stages to `/tmp`, verifies `md5sum`, creates `<remote_path>.bak`, copies onto the destination mountpoint, sets permissions (`0755` for binaries, `0644` for `.so`), atomically renames (`mv -f`), converts CRLF→LF for text configs, and runs `sync`.
+   - Remote Linux build server artifacts can be passed directly as `ssh://user@build-server/abs/path/to/file`.
+   - Trailing `/` on `remote_path` (e.g. `/tmp/`) automatically appends the source filename.
 
-4. **Direct push / pull / rollback / exec commands**:
-   - Push a file directly:
-     ```bash
-     soc-tftp --json push <device> <local_file> <remote_path>
-     ```
-   - Pull logs, configs, or core dumps from the board:
-     ```bash
-     soc-tftp --json pull <device> /tmp/myapp.log ./myapp.log
-     ```
-   - Roll back a broken update immediately:
-     ```bash
-     soc-tftp --json rollback <device> <remote_path>
-     ```
-   - Run a diagnostic shell command on the board:
-     ```bash
-     soc-tftp --json exec <device> "ps; free -m; tail -n 50 /tmp/myapp.log"
-     ```
+5. **Direct push / pull / rollback / exec commands**:
+   - Push: `soc-tftp --json push <device_or_ip> <local_file> <remote_path>`
+   - Pull (omitting `local_dest` saves into current directory `.`): `soc-tftp --json pull <device_or_ip> /tmp/myapp.log`
+   - Rollback: `soc-tftp --json rollback <device_or_ip> <remote_path>`
+   - Exec: `soc-tftp --json exec <device_or_ip> "ps; free -m; tail -n 50 /tmp/myapp.log"`
 
-## Troubleshooting & Fallback
+## Troubleshooting & Safety Rules
 
-- **Firewall blocks built-in UDP TFTP**: If `doctor` or `push` reports the board sent no UDP packets to the ephemeral server, remind the user to allow Python through Windows Firewall on Private networks, or temporarily fall back to an existing TFTP server directory:
-  ```bash
-  soc-tftp --json update <device> <file> <remote_path> --external-tftp-dir "D:\TFTPRoot" --port 69
-  ```
-- **Older BusyBox without custom port support**: Pass `--port 69` (or set `tftp.supports_custom_port: false` in `devices.yaml`).
-
-## Safety Rules
-
-- NEVER pass `--allow-dangerous` or `--force-path` unless the user explicitly instructs you to run a reboot or write to a protected path.
-- Always inspect the JSON output (`verified: true`, `exit_code: 0`) before reporting success.
-- If a newly deployed program crashes or fails health checks, proactively offer to `rollback` or start a GDB debug session (`soc-gdb-debug`).
+- If built-in UDP TFTP receives no packets (firewall restriction), fall back with `--external-tftp-dir "D:\TFTPRoot" --port 69`.
+- NEVER pass `--allow-dangerous` or `--force-path` unless explicitly instructed by the user.
+- NEVER print or echo plaintext passwords back to the user unnecessarily.
+- Always verify `verified: true` / `exit_code: 0` in the JSON output before reporting success.

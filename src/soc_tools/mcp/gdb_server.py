@@ -16,8 +16,15 @@ import sys
 from typing import Any, Literal
 
 from soc_tools import __version__
-from soc_tools.core.config import ConfigError, load_config
+from soc_tools.core.config import (
+    ConfigError,
+    is_ipv4_address,
+    load_config,
+    load_config_or_empty,
+    save_device_entry,
+)
 from soc_tools.core.gdb_session import GdbSessionError, GdbSessionManager
+from soc_tools.core.scanner import ScanError, scan_telnet_devices
 
 # 兼容官方 mcp 2.x（MCPServer）与 mcp 1.x（FastMCP）两代 Python SDK
 try:
@@ -39,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_server(config_path: str | None = None) -> tuple[Any, GdbSessionManager]:
-    """创建 MCP 服务实例并注册 9 个高内聚 GDB 调试工具。"""
+    """创建 MCP 服务实例并注册高内聚的设备发现、免手改配置及 GDB 调试工具。"""
     manager = GdbSessionManager()
     # 服务端退出时自动清理所有未关闭的交叉 GDB 进程及板端 gdbserver
     atexit.register(manager.stop_all)
@@ -48,8 +55,9 @@ def create_server(config_path: str | None = None) -> tuple[Any, GdbSessionManage
         name="soc-gdb-mcp",
         instructions=(
             "Linux SoC 用户态 C/C++ GDB 闭环调试 MCP 服务端。"
-            "请先调用 soc_list_devices 查看可用设备别名，再调用 gdb_session_start 启动或挂载调试会话"
-            "（支持 launch / attach / coredump），完成断点、单步/继续、堆栈变量检查后，务必调用 gdb_session_stop 释放板端资源。"
+            "可先调用 soc_list_devices 查看已配置设备，或调用 soc_scan_devices 扫描本机局域网内开放 Telnet 的板卡 IP；"
+            "用户直接报出设备 IP 时无需手改 YAML，可直接传给 gdb_session_start（或用 soc_save_device 自动保存）；"
+            "调试结束后务必调用 gdb_session_stop 释放板端 gdbserver 资源。"
         ),
     )
 
@@ -61,18 +69,78 @@ def create_server(config_path: str | None = None) -> tuple[Any, GdbSessionManage
 
     @server.tool()
     def soc_list_devices(config: str | None = None) -> str:
-        """列出已配置的 Linux SoC 设备摘要（自动隐藏密码）及当前活跃的 GDB 调试会话。"""
+        """列出已配置的 Linux SoC 设备摘要（自动隐藏密码）、芯片模板及当前活跃的 GDB 调试会话。"""
         try:
-            cfg = load_config(config or config_path)
+            cfg = load_config_or_empty(config or config_path)
             return _json_ok(
                 {
                     "ok": True,
-                    "config_path": str(cfg.config_path),
+                    "config_path": str(cfg.config_path) if cfg.config_path else None,
                     "default_device": cfg.default_device,
+                    "profiles": list(cfg.profiles.keys()),
                     "devices": [d.public_summary() for d in cfg.list_devices()],
                     "active_gdb_sessions": manager.list_sessions(),
                 }
             )
+        except Exception as exc:
+            return _json_err(exc)
+
+    @server.tool()
+    def soc_scan_devices(
+        subnet: str | None = None,
+        all_interfaces: bool = False,
+        port: int = 23,
+        probe_login: bool = False,
+        sync_ips: bool = False,
+        username: str | None = None,
+        password: str | None = None,
+        config: str | None = None,
+    ) -> str:
+        """扫描本机局域网网段内开放 Telnet 端口的设备 IP、ARP MAC 地址及欢迎 Banner，支持按 MAC 识别 DHCP 换 IP 并可选自动同步回写。"""
+        try:
+            cfg = load_config_or_empty(config or config_path)
+            res = scan_telnet_devices(
+                config=cfg if cfg.devices or cfg.profiles or cfg.credentials_pool else None,
+                subnet=subnet,
+                all_interfaces=all_interfaces,
+                port=port,
+                probe_login=probe_login,
+                sync_ips=sync_ips,
+                username=username,
+                password=password,
+            )
+            return _json_ok(res)
+        except (ConfigError, ScanError, Exception) as exc:
+            return _json_err(exc)
+
+    @server.tool()
+    def soc_save_device(
+        alias: str,
+        ip: str | None = None,
+        mac: str | None = None,
+        profile: str | None = None,
+        username: str | None = None,
+        password: str | None = None,
+        telnet_port: int | None = None,
+        description: str | None = None,
+        set_default: bool = False,
+        config: str | None = None,
+    ) -> str:
+        """以编程方式新增或更新 devices.yaml 中的设备 IP/MAC/模板/凭据（免用户手工编辑配置文件）。"""
+        try:
+            path, summary = save_device_entry(
+                alias,
+                config_path=config or config_path,
+                ip=ip,
+                mac=mac,
+                profile=profile,
+                description=description,
+                username=username,
+                password=password,
+                telnet_port=telnet_port,
+                set_default=set_default,
+            )
+            return _json_ok({"ok": True, "config_path": str(path), "device": summary})
         except Exception as exc:
             return _json_err(exc)
 
@@ -90,9 +158,14 @@ def create_server(config_path: str | None = None) -> tuple[Any, GdbSessionManage
         gdbserver_port: int | None = None,
         kill_existing_gdbserver: bool = True,
         extra_init_commands: list[str] | None = None,
+        ip: str | None = None,
+        profile: str | None = None,
+        username: str | None = None,
+        password: str | None = None,
+        telnet_port: int | None = None,
         config: str | None = None,
     ) -> str:
-        """启动一个持久化的交叉 GDB 调试会话。
+        """启动一个持久化的交叉 GDB 调试会话（支持设备别名，或直接传 IP + profile/username/password 免改配置）。
 
         支持三种模式：
         - launch   ：在板端拉起 gdbserver 并启动 remote_binary（可带 remote_args）
@@ -103,8 +176,18 @@ def create_server(config_path: str | None = None) -> tuple[Any, GdbSessionManage
         建议传入未 strip（带 -g 调试符号）的 symbol_file 以便解析源码行号和局部变量。
         """
         try:
-            cfg = load_config(config or config_path)
-            resolved = cfg.resolve_device(device)
+            if is_ipv4_address(device) or (not device and is_ipv4_address(ip)):
+                cfg = load_config_or_empty(config or config_path)
+            else:
+                cfg = load_config(config or config_path)
+            resolved = cfg.resolve_device(
+                device,
+                ip=ip,
+                profile=profile,
+                username=username,
+                password=password,
+                telnet_port=telnet_port,
+            )
             res = manager.start_session(
                 resolved,
                 mode=mode,

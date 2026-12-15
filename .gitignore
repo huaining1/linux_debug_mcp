@@ -8,10 +8,13 @@ build/
 .venv/
 .pytest_cache/
 
-# Local sensitive device configs (contains device IPs and passwords)
+# Local sensitive device configs & backups (contains device IPs and passwords)
 devices.yaml
+devices.yaml.bak
 devices.local.yaml
+devices.local.yaml.bak
 *.secret.yaml
+*.yaml.bak
 
 # Temp & logs
 *.log

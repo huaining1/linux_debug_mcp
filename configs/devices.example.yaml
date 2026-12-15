@@ -4,6 +4,12 @@
 
 default_device: t113-dev
 
+# 可选：局域网扫描 `--probe` 深度探测时依次尝试的公共凭据池（不会明文打印到输出）
+credentials_pool:
+  - label: buildroot-default
+    username: root
+    password: ""
+
 profiles:
   allwinner-t113:
     arch: armv7-a
@@ -84,7 +90,7 @@ devices:
     telnet:
       port: 23
       username: root
-      password: "your-t113-password"
+      password: "comtom@admin"
       # 默认同时匹配 root@buildroot:/#、/ #、~ $ 等常见提示符
       shell_prompt: '[#\$]\s*$'
 
@@ -101,6 +107,8 @@ devices:
   gx3201h-dev:
     profile: nationalchip-gx3201h
     ip: 192.168.1.102
+    # 可选：记录板卡 MAC（也可用 `soc-tftp scan --sync-ips` 自动采集），多台同款板子 DHCP 换 IP 时自动精准认板
+    # mac: "aa:bb:cc:dd:ee:ff"
     description: "国芯 GX3201H 测试板"
     tags: [gx3201h, csky]
     telnet:
